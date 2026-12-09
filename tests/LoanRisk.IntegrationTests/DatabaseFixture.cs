@@ -61,7 +61,19 @@ public sealed class DatabaseFixture : IAsyncLifetime
         }
     }
 
-    public void SkipIfUnavailable() => Assert.SkipWhen(SkipReason is not null, SkipReason ?? "");
+    /// <summary>
+    /// Skips the calling test when SQL Server isn't available. In CI, LOANRISK_REQUIRE_SQL=1
+    /// turns that into a failure, so a broken database service can't pass as "all skipped".
+    /// </summary>
+    public void SkipIfUnavailable()
+    {
+        if (SkipReason is not null && Environment.GetEnvironmentVariable("LOANRISK_REQUIRE_SQL") == "1")
+        {
+            Assert.Fail($"LOANRISK_REQUIRE_SQL=1 but: {SkipReason}");
+        }
+
+        Assert.SkipWhen(SkipReason is not null, SkipReason ?? "");
+    }
 
     /// <summary>Runs a stored procedure (or any SQL batch) and returns its first result set.</summary>
     public async Task<List<Dictionary<string, object?>>> QueryAsync(
