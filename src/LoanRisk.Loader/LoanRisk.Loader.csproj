@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>loanrisk</AssemblyName>
+    <RootNamespace>LoanRisk.Loader</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="CsvHelper" />
+    <PackageReference Include="Microsoft.Data.SqlClient" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="LoanRisk.Loader.Tests" />
+    <InternalsVisibleTo Include="LoanRisk.IntegrationTests" />
+  </ItemGroup>
+
+</Project>
