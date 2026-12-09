@@ -1,5 +1,6 @@
 using LoanRisk.Loader.Config;
 using LoanRisk.Loader.Data;
+using LoanRisk.Loader.Download;
 
 namespace LoanRisk.Loader;
 
@@ -12,6 +13,9 @@ internal static class Cli
     {
         ["config"] = new("Show the resolved settings (password masked)", ShowConfigAsync),
         ["ping"] = new("Check that SQL Server is reachable", PingAsync),
+        ["download"] = new("Download the Lending Club CSV (1.6 GB) and verify its checksum", DownloadAsync),
+        ["deploy"] = new("Create the database and run sql/deploy/*.sql", DeployAsync),
+        ["load"] = new("Bulk-load the CSV into stg.loan", LoadAsync),
     };
 
     public static async Task<int> RunAsync(
@@ -37,7 +41,8 @@ internal static class Cli
             await error.WriteLineAsync("Cancelled.");
             return 130;
         }
-        catch (Exception ex) when (ex is InvalidOperationException or IOException or Microsoft.Data.SqlClient.SqlException or HttpRequestException)
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or InvalidDataException
+            or Microsoft.Data.SqlClient.SqlException or HttpRequestException)
         {
             await error.WriteLineAsync($"Error: {ex.Message}");
             return 1;
@@ -70,5 +75,25 @@ internal static class Cli
     {
         var version = await SqlServer.GetVersionAsync(settings.ConnectionString("master"), cancellationToken);
         await output.WriteLineAsync($"Connected to {settings.SqlHost},{settings.SqlPort}: {version}");
+    }
+
+    private static async Task DownloadAsync(LoaderSettings settings, TextWriter output, CancellationToken cancellationToken)
+    {
+        using var http = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
+        http.DefaultRequestHeaders.UserAgent.ParseAdd("loanrisk-loader/1.0");
+        var downloader = new DatasetDownloader(http, output);
+        await downloader.DownloadAsync(new Uri(DatasetSource.Url), settings.CsvPath, DatasetSource.Sha256, cancellationToken);
+    }
+
+    private static async Task DeployAsync(LoaderSettings settings, TextWriter output, CancellationToken cancellationToken)
+    {
+        await new DatabaseDeployer(settings, output).DeployAsync(cancellationToken);
+        await output.WriteLineAsync("Deploy complete.");
+    }
+
+    private static async Task LoadAsync(LoaderSettings settings, TextWriter output, CancellationToken cancellationToken)
+    {
+        var workflow = new LoadWorkflow(settings.ConnectionString(), output);
+        await workflow.RunAsync(settings.CsvPath, settings.MaxRows, cancellationToken);
     }
 }

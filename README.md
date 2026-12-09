@@ -12,9 +12,9 @@ A credit risk team needs to answer two questions every month: which kinds of loa
 
 ```mermaid
 flowchart LR
-    A[Lending Club CSV<br/>Hugging Face mirror] -->|C# loader<br/>download + SHA-256| B[data/raw]
-    B -->|C# loader<br/>SqlBulkCopy| C[(SQL Server 2022<br/>in Docker)]
-    C -->|stored procedures| D[Power BI report]
+    A[Lending Club CSV<br/>Hugging Face mirror] -->|loanrisk download<br/>SHA-256 verified| B[data/raw]
+    B -->|loanrisk load<br/>CsvHelper + SqlBulkCopy| C[(stg.loan<br/>SQL Server 2022 in Docker)]
+    C -.->|to come: stored procedures| D[Power BI report]
 ```
 
 ## Tech stack
@@ -27,18 +27,38 @@ flowchart LR
 | Tests         | xUnit v3                                              |
 | Reporting     | Power BI Desktop (build guide, DAX and theme in repo) |
 
+## Data
+
+Lending Club's public "accepted loans 2007 to 2018Q4" file: 2,260,668 loans and 151 columns, 1.6 GB. It is the same file as Kaggle's `wordsforthewise/lending-club`, downloaded from a public Hugging Face mirror so no Kaggle login is needed. The loader checks its SHA-256 before using it. The data is not committed (`data/raw/` is git-ignored).
+
+The loader keeps 22 of the 151 columns: amounts, term, rate, grade, issue month, status, state, income, FICO and the repayment fields needed to measure losses. The last 33 lines of the file are "Total amount funded in policy code..." summaries, which the loader recognises and skips. Any other row that fails to parse is counted and reported rather than silently dropped (on the real file that number is zero).
+
 ## Run it locally
 
-You need Docker Desktop and the .NET 10 SDK.
+You need Docker Desktop and the .NET 10 SDK. Everything runs on your machine; there are no cloud services.
 
 ```bash
-make setup    # creates .env from .env.example, restores and builds
+make setup      # creates .env from .env.example, restores and builds
 # edit .env and set your own MSSQL_SA_PASSWORD
-make up       # start SQL Server in Docker and wait until it is healthy
-make ping     # check the loader can connect
-make test     # unit tests
+make up         # start SQL Server 2022 in Docker and wait until it is healthy
+make download   # 1.6 GB CSV into data/raw, checksum-verified (skips if already there)
+make deploy     # create the database and run sql/deploy/*.sql
+make load       # bulk-load all 2.26M loans into stg.loan (about 3 minutes on my laptop)
+make test       # unit tests
 ```
+
+For a quick first run, set `LOANRISK_MAX_ROWS=200000` in `.env` before `make load`.
+
+`make sql Q="SELECT COUNT(*) FROM stg.loan"` runs a query with the `sqlcmd` that ships inside the SQL Server container, so you don't need to install any SQL tools.
+
+### Database and services
+
+| What                      | Where                                                         |
+|---------------------------|---------------------------------------------------------------|
+| SQL Server 2022 Developer | Docker container `loanrisk-mssql`, port 1433, volume `mssql-data` |
+| Database                  | `loan_portfolio_risk_report`                                  |
+| Login                     | `sa`, password from `MSSQL_SA_PASSWORD` in `.env`             |
 
 ## Next steps
 
-To come: data download and loading, the risk model and stored procedures, row-level security, and the Power BI build guide.
+To come: the risk model and stored procedures, row-level security, and the Power BI build guide.

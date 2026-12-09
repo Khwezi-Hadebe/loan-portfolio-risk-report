@@ -1,14 +1,14 @@
 # Loan Portfolio Risk Report: common commands. Run `make help` for the list.
 
-# Load .env (if present) so docker compose, the loader and sqlcmd share one password.
--include .env
-export
+# The loader and docker compose both read .env themselves, so the Makefile does not
+# include it (make would treat a "#" inside a password as the start of a comment).
 
-LOADER  := dotnet run --project src/LoanRisk.Loader --no-launch-profile --
-DB      ?= $(or $(LOANRISK_DATABASE),loan_portfolio_risk_report)
-SQLCMD  := docker compose exec -T mssql /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P "$$MSSQL_SA_PASSWORD" -b
+LOADER := dotnet run --project src/LoanRisk.Loader --no-launch-profile --
+DB     ?= loan_portfolio_risk_report
+# sqlcmd inside the SQL Server container, using the container's own sa password variable.
+SQLCMD := docker compose exec -T mssql sh -c '/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P "$$MSSQL_SA_PASSWORD" -b -W -d $(DB) "$$@"' sqlcmd
 
-.PHONY: help setup env up down ping config test lint format clean
+.PHONY: help setup env up down ping config download deploy load sql test lint format clean
 
 help:  ## Show this help
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  %-16s %s\n", $$1, $$2}'
@@ -31,6 +31,18 @@ ping:  ## Check the loader can reach SQL Server
 
 config:  ## Show the resolved loader settings (password masked)
 	$(LOADER) config
+
+download:  ## Download the Lending Club CSV (1.6 GB) into data/raw and verify its SHA-256
+	$(LOADER) download
+
+deploy:  ## Create the database and run sql/deploy/*.sql (safe to re-run)
+	$(LOADER) deploy
+
+load:  ## Bulk-load the CSV into stg.loan (set LOANRISK_MAX_ROWS for a quick run)
+	$(LOADER) load
+
+sql:  ## Run a query, e.g. make sql Q="SELECT COUNT(*) FROM stg.loan"
+	$(SQLCMD) -Q "$(Q)"
 
 test:  ## Run the unit tests (no database needed)
 	dotnet test --project tests/LoanRisk.Loader.Tests
