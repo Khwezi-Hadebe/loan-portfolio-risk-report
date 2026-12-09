@@ -5,10 +5,13 @@ using Microsoft.Data.SqlClient;
 namespace LoanRisk.Loader;
 
 /// <summary>What a load did, for the console summary and the tests.</summary>
-internal sealed record LoadResult(int LoansStaged, CsvReadStats Stats);
+internal sealed record LoadResult(int LoansStaged, CsvReadStats Stats, BuildResult Build);
+
+/// <summary>What etl.usp_build_loan_book reported.</summary>
+internal sealed record BuildResult(int Loans, DateOnly AsOfMonth);
 
 /// <summary>
-/// The "load" command: CSV -> stg.loan (bulk copy) -> etl.load_log.
+/// The "load" command: CSV -> stg.loan (bulk copy) -> etl.load_log -> dw.loan (stored procedure).
 /// Kept separate from the CLI so the integration tests can run it against a fixture file.
 /// </summary>
 internal sealed class LoadWorkflow(string connectionString, TextWriter log)
@@ -31,7 +34,33 @@ internal sealed class LoadWorkflow(string connectionString, TextWriter log)
 
         await RecordLoadAsync(Path.GetFileName(csvPath), stats, cancellationToken);
         await WriteSummaryAsync(staged, stats);
-        return new LoadResult(staged, stats);
+        var build = await BuildLoanBookAsync(cancellationToken);
+        return new LoadResult(staged, stats, build);
+    }
+
+    /// <summary>Runs etl.usp_build_loan_book, which rebuilds dw.loan from stg.loan.</summary>
+    public async Task<BuildResult> BuildLoanBookAsync(CancellationToken cancellationToken)
+    {
+        await log.WriteLineAsync("Building dw.loan (etl.usp_build_loan_book)...");
+        await using var connection = new SqlConnection(connectionString);
+        await connection.OpenAsync(cancellationToken);
+        await using var command = new SqlCommand("etl.usp_build_loan_book", connection)
+        {
+            CommandType = CommandType.StoredProcedure,
+            CommandTimeout = 0,
+        };
+
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        if (!await reader.ReadAsync(cancellationToken))
+        {
+            throw new InvalidOperationException("etl.usp_build_loan_book returned no summary row.");
+        }
+
+        var result = new BuildResult(
+            reader.GetInt32(reader.GetOrdinal("loans")),
+            DateOnly.FromDateTime(reader.GetDateTime(reader.GetOrdinal("as_of_month"))));
+        await log.WriteLineAsync($"dw.loan holds {result.Loans:N0} loans, as of {result.AsOfMonth:yyyy-MM}.");
+        return result;
     }
 
     private async Task RecordLoadAsync(string sourceFile, CsvReadStats stats, CancellationToken cancellationToken)

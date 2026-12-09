@@ -8,7 +8,7 @@ DB     ?= loan_portfolio_risk_report
 # sqlcmd inside the SQL Server container, using the container's own sa password variable.
 SQLCMD := docker compose exec -T mssql sh -c '/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P "$$MSSQL_SA_PASSWORD" -b -W -d $(DB) "$$@"' sqlcmd
 
-.PHONY: help setup env up down ping config download deploy load sql test lint format clean
+.PHONY: help setup env up down ping config download deploy load build findings sql test test-integration test-all lint format clean
 
 help:  ## Show this help
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  %-16s %s\n", $$1, $$2}'
@@ -38,14 +38,25 @@ download:  ## Download the Lending Club CSV (1.6 GB) into data/raw and verify it
 deploy:  ## Create the database and run sql/deploy/*.sql (safe to re-run)
 	$(LOADER) deploy
 
-load:  ## Bulk-load the CSV into stg.loan (set LOANRISK_MAX_ROWS for a quick run)
+load:  ## Bulk-load the CSV into stg.loan and build dw.loan (set LOANRISK_MAX_ROWS for a quick run)
 	$(LOADER) load
+
+build:  ## Rebuild dw.loan from stg.loan (after changing the ETL procedure)
+	$(LOADER) build
+
+findings:  ## Print the README numbers (runs sql/analysis/findings.sql)
+	$(SQLCMD) -i /sql/analysis/findings.sql
 
 sql:  ## Run a query, e.g. make sql Q="SELECT COUNT(*) FROM stg.loan"
 	$(SQLCMD) -Q "$(Q)"
 
 test:  ## Run the unit tests (no database needed)
 	dotnet test --project tests/LoanRisk.Loader.Tests
+
+test-integration:  ## Run the SQL Server tests (needs `make up`; uses a throwaway test database)
+	dotnet test --project tests/LoanRisk.IntegrationTests
+
+test-all: test test-integration  ## Run unit and integration tests
 
 lint:  ## Check formatting and analyzer rules
 	dotnet format --verify-no-changes

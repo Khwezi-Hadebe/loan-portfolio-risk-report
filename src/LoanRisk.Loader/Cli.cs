@@ -15,7 +15,8 @@ internal static class Cli
         ["ping"] = new("Check that SQL Server is reachable", PingAsync),
         ["download"] = new("Download the Lending Club CSV (1.6 GB) and verify its checksum", DownloadAsync),
         ["deploy"] = new("Create the database and run sql/deploy/*.sql", DeployAsync),
-        ["load"] = new("Bulk-load the CSV into stg.loan", LoadAsync),
+        ["load"] = new("Bulk-load the CSV into stg.loan, then build dw.loan", LoadAsync),
+        ["build"] = new("Rebuild dw.loan from stg.loan without reloading the CSV", BuildAsync),
     };
 
     public static async Task<int> RunAsync(
@@ -96,4 +97,7 @@ internal static class Cli
         var workflow = new LoadWorkflow(settings.ConnectionString(), output);
         await workflow.RunAsync(settings.CsvPath, settings.MaxRows, cancellationToken);
     }
+
+    private static async Task BuildAsync(LoaderSettings settings, TextWriter output, CancellationToken cancellationToken) =>
+        await new LoadWorkflow(settings.ConnectionString(), output).BuildLoanBookAsync(cancellationToken);
 }

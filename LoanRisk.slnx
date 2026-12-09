@@ -3,6 +3,7 @@
     <Project Path="src/LoanRisk.Loader/LoanRisk.Loader.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/LoanRisk.IntegrationTests/LoanRisk.IntegrationTests.csproj" />
     <Project Path="tests/LoanRisk.Loader.Tests/LoanRisk.Loader.Tests.csproj" />
   </Folder>
 </Solution>
