@@ -8,7 +8,7 @@ DB     ?= loan_portfolio_risk_report
 # sqlcmd inside the SQL Server container, using the container's own sa password variable.
 SQLCMD := docker compose exec -T mssql sh -c '/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P "$$MSSQL_SA_PASSWORD" -b -W -d $(DB) "$$@"' sqlcmd
 
-.PHONY: help setup env up down ping config download deploy load build findings sql test test-integration test-all lint format clean
+.PHONY: help setup env up down ping config download deploy load build findings powerbi-login sql test test-integration test-all lint format clean
 
 help:  ## Show this help
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  %-16s %s\n", $$1, $$2}'
@@ -46,6 +46,11 @@ build:  ## Rebuild dw.loan from stg.loan (after changing the ETL procedure)
 
 findings:  ## Print the README numbers (runs sql/analysis/findings.sql)
 	$(SQLCMD) -i /sql/analysis/findings.sql
+
+powerbi-login:  ## Create the powerbi_reader SQL login (password: POWERBI_READER_PASSWORD in .env)
+	@pw=$$(grep -E '^POWERBI_READER_PASSWORD=' .env | cut -d= -f2-); \
+	test -n "$$pw" || { echo "Set POWERBI_READER_PASSWORD in .env first."; exit 1; }; \
+	$(SQLCMD) -v ReaderPassword="$$pw" DatabaseName="$(DB)" -i /sql/admin/create_powerbi_reader.sql
 
 sql:  ## Run a query, e.g. make sql Q="SELECT COUNT(*) FROM stg.loan"
 	$(SQLCMD) -Q "$(Q)"

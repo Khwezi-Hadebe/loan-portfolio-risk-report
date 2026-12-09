@@ -1,0 +1,94 @@
+{
+  "name": "Loan Risk: cream, navy and orange",
+  "$comment": "Palette tokens live here and only here. 60% cream (page and cards), 30% navy (text, axes, main series), 10% orange (defaults, losses and anything that needs attention). Orange on cream is below 4.5:1 contrast, so use it for data marks and large numbers, never for body text.",
+  "dataColors": [
+    "#13294B",
+    "#F26B1D",
+    "#4A6A9B",
+    "#F6A06B",
+    "#93A6C4",
+    "#B8470B",
+    "#6B7A90",
+    "#C9B79C"
+  ],
+  "background": "#FFFBF4",
+  "foreground": "#13294B",
+  "tableAccent": "#F26B1D",
+  "good": "#4A6A9B",
+  "neutral": "#C9B79C",
+  "bad": "#F26B1D",
+  "maximum": "#B8470B",
+  "center": "#F6E7D4",
+  "minimum": "#FFFBF4",
+  "null": "#E9E1D3",
+  "hyperlink": "#13294B",
+  "visitedHyperlink": "#4A6A9B",
+  "textClasses": {
+    "callout": { "fontSize": 28, "fontFace": "Segoe UI Semibold", "color": "#13294B" },
+    "title": { "fontSize": 12, "fontFace": "Segoe UI Semibold", "color": "#13294B" },
+    "header": { "fontSize": 12, "fontFace": "Segoe UI Semibold", "color": "#13294B" },
+    "label": { "fontSize": 10, "fontFace": "Segoe UI", "color": "#3B4A63" }
+  },
+  "visualStyles": {
+    "*": {
+      "*": {
+        "background": [{ "show": true, "color": { "solid": { "color": "#FFFBF4" } }, "transparency": 8 }],
+        "border": [{ "show": true, "color": { "solid": { "color": "#E9DCC6" } }, "radius": 14 }],
+        "dropShadow": [
+          {
+            "show": true,
+            "color": { "solid": { "color": "#13294B" } },
+            "position": "Outer",
+            "preset": "Custom",
+            "shadowBlur": 18,
+            "shadowDistance": 4,
+            "shadowSpread": 0,
+            "angle": 90,
+            "transparency": 90
+          }
+        ],
+        "title": [
+          {
+            "show": true,
+            "fontFamily": "Segoe UI Semibold",
+            "fontSize": 12,
+            "fontColor": { "solid": { "color": "#13294B" } }
+          }
+        ],
+        "padding": [{ "top": 12, "bottom": 12, "left": 14, "right": 14 }],
+        "visualHeader": [{ "show": true, "foreground": { "solid": { "color": "#4A6A9B" } } }]
+      }
+    },
+    "page": {
+      "*": {
+        "background": [{ "color": { "solid": { "color": "#F8F1E4" } }, "transparency": 0 }],
+        "outspace": [{ "color": { "solid": { "color": "#F1E6D3" } } }]
+      }
+    },
+    "card": {
+      "*": {
+        "labels": [{ "fontSize": 28, "fontFamily": "Segoe UI Semibold", "color": { "solid": { "color": "#13294B" } } }],
+        "categoryLabels": [{ "fontSize": 10, "color": { "solid": { "color": "#3B4A63" } } }]
+      }
+    },
+    "slicer": {
+      "*": {
+        "background": [{ "show": true, "color": { "solid": { "color": "#13294B" } }, "transparency": 0 }],
+        "items": [{ "fontColor": { "solid": { "color": "#FFFBF4" } }, "background": { "solid": { "color": "#13294B" } } }],
+        "header": [{ "fontColor": { "solid": { "color": "#F6E7D4" } } }]
+      }
+    },
+    "tableEx": {
+      "*": {
+        "grid": [{ "gridHorizontalColor": { "solid": { "color": "#EFE5D3" } }, "rowPadding": 4 }],
+        "columnHeaders": [{ "fontColor": { "solid": { "color": "#FFFBF4" } }, "backColor": { "solid": { "color": "#13294B" } } }]
+      }
+    },
+    "pivotTable": {
+      "*": {
+        "columnHeaders": [{ "fontColor": { "solid": { "color": "#FFFBF4" } }, "backColor": { "solid": { "color": "#13294B" } } }],
+        "rowHeaders": [{ "fontColor": { "solid": { "color": "#13294B" } }, "backColor": { "solid": { "color": "#F6E7D4" } } }]
+      }
+    }
+  }
+}

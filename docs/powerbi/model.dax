@@ -1,0 +1,131 @@
+// =====================================================================================
+// model.dax: calculated tables and measures for the Loan Portfolio Risk report.
+// Paste each block into Power BI Desktop (Modeling > New table / New measure).
+// Put all measures on a hidden-columns "Measures" table (Enter data, one empty column).
+// =====================================================================================
+
+
+// ---------- Calculated tables ----------
+
+// Date: one row per day across the issue months. Mark as date table on [Date].
+Date =
+VAR FirstYear = YEAR ( MIN ( LoanBook[issue_month] ) )
+VAR LastYear = YEAR ( MAX ( LoanBook[issue_month] ) )
+RETURN
+    ADDCOLUMNS (
+        CALENDAR ( DATE ( FirstYear, 1, 1 ), DATE ( LastYear, 12, 31 ) ),
+        "Vintage Year", YEAR ( [Date] ),
+        "Vintage Quarter", YEAR ( [Date] ) & "-Q" & QUARTER ( [Date] ),
+        "Month", DATE ( YEAR ( [Date] ), MONTH ( [Date] ), 1 ),
+        "Month Label", FORMAT ( [Date], "MMM yyyy" )
+    )
+
+// Grade: A to G with a risk description, so the axis reads well and sorts correctly.
+Grade =
+DATATABLE (
+    "grade", STRING,
+    "Grade Order", INTEGER,
+    "Grade Band", STRING,
+    {
+        { "A", 1, "Prime" },
+        { "B", 2, "Prime" },
+        { "C", 3, "Near prime" },
+        { "D", 4, "Near prime" },
+        { "E", 5, "Subprime" },
+        { "F", 6, "Subprime" },
+        { "G", 7, "Subprime" }
+    }
+)
+
+
+// ---------- Base measures (additive) ----------
+
+Loans = SUM ( LoanBook[loans] )
+
+Resolved Loans = SUM ( LoanBook[resolved_loans] )
+
+Defaulted Loans = SUM ( LoanBook[defaulted_loans] )
+
+Funded Amount = SUM ( LoanBook[funded_amount] )
+
+Principal Loss = SUM ( LoanBook[principal_loss] )
+
+Outstanding Principal = SUM ( LoanBook[outstanding_principal] )
+
+Late 31-120 Loans =
+CALCULATE ( [Loans], LoanBook[status_group] = "Late 31-120" )
+
+
+// ---------- Risk rates ----------
+
+// Defaults over loans whose outcome is known. Same definition as the SQL procedures.
+Default Rate =
+DIVIDE ( [Defaulted Loans], [Resolved Loans] )
+
+// Matured loans only: the fair way to compare grades.
+Default Rate (Matured) =
+CALCULATE ( [Default Rate], LoanBook[is_matured] = TRUE () )
+
+Share Resolved =
+DIVIDE ( [Resolved Loans], [Loans] )
+
+// Defaults so far over all loans. Rises over time for young vintages.
+Defaults To Date Rate =
+DIVIDE ( [Defaulted Loans], [Loans] )
+
+Loss Rate =
+DIVIDE ( [Principal Loss], SUM ( LoanBook[resolved_funded_amount] ) )
+
+// Funded-weighted average interest rate, as a fraction (format as %).
+Avg Interest Rate =
+DIVIDE ( SUM ( LoanBook[interest_rate_x_funded] ), [Funded Amount] ) / 100
+
+
+// ---------- Comparisons ----------
+
+// How far a grade, region or vintage sits from the whole visible book.
+Default Rate vs Book =
+VAR Here = [Default Rate]
+VAR Book =
+    CALCULATE ( [Default Rate], REMOVEFILTERS ( Grade ), REMOVEFILTERS ( LoanBook[grade], LoanBook[sub_grade] ), REMOVEFILTERS ( Geography ), REMOVEFILTERS ( 'Date' ) )
+RETURN
+    Here - Book
+
+Default Rate Prior Vintage =
+CALCULATE ( [Default Rate], DATEADD ( 'Date'[Date], -1, YEAR ) )
+
+Default Rate Change vs Prior Vintage =
+VAR Prior = [Default Rate Prior Vintage]
+RETURN
+    IF ( NOT ISBLANK ( Prior ), [Default Rate] - Prior )
+
+// Text flag for tables and tooltips: young vintages are not settled yet.
+Maturity Note =
+SWITCH (
+    TRUE (),
+    ISBLANK ( [Loans] ), BLANK (),
+    [Share Resolved] >= 0.95, "Settled",
+    [Share Resolved] >= 0.5, "Still maturing",
+    "Too early to judge"
+)
+
+
+// ---------- Vintage curve (VintageCurve table) ----------
+
+Cumulative Default Rate =
+DIVIDE ( SUM ( VintageCurve[cumulative_defaults] ), SUM ( VintageCurve[loans] ) )
+
+
+// ---------- Labels ----------
+
+As Of Label =
+"Data as of " & FORMAT ( MAX ( Snapshot[as_of_month] ), "MMMM yyyy" )
+
+Viewing As =
+"Signed in as " & USERPRINCIPALNAME ()
+
+Regions In View =
+CONCATENATEX ( VALUES ( Region[region_name] ), Region[region_name], ", ", Region[region_name], ASC )
+
+KPI Default Rate Subtitle =
+FORMAT ( [Defaulted Loans], "#,0" ) & " of " & FORMAT ( [Resolved Loans], "#,0" ) & " resolved loans"

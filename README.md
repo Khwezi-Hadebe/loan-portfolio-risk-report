@@ -8,7 +8,7 @@ A credit risk report on Lending Club's public loan book (about 2.26 million loan
 
 A credit risk team needs to answer two questions every month: which kinds of loan go bad, and are newer loans doing better or worse than older ones? The standard way to answer them is default rates by risk grade and by vintage (the period a loan was issued in). Regional managers should only see their own region's book.
 
-## Architecture (planned)
+## Architecture
 
 ```mermaid
 flowchart LR
@@ -16,9 +16,13 @@ flowchart LR
     B -->|loanrisk load<br/>CsvHelper + SqlBulkCopy| C[(stg.loan)]
     C -->|etl.usp_build_loan_book| E[(dw.loan<br/>columnstore)]
     R[(ref tables<br/>status rules, regions)] --> E
+    S[sec.region_access] -.->|security policy<br/>filters by region| E
     E -->|rpt.usp_* procedures| F[make findings]
-    E -.->|to come| D[Power BI report]
+    E -->|rpt.usp_* as powerbi_reader| D[Power BI model<br/>+ Regional analyst role]
+    S -.->|rpt.usp_user_region_map| D
 ```
+
+SQL Server is the only place business logic lives. The C# loader moves and types data; Power BI only sums additive columns and divides.
 
 ## Tech stack
 
@@ -48,6 +52,8 @@ All the business rules are in T-SQL, in `sql/deploy/`. The C# loader only moves 
 | `040_warehouse.sql`  | `dw.loan` (one row per loan, clustered columnstore), `dw.portfolio_snapshot`    |
 | `050_etl.sql`        | `etl.usp_build_loan_book`: rebuilds `dw.loan` in one transaction, and stops if it meets a status or state it has no rule for |
 | `060_reporting.sql`  | The `rpt.usp_*` procedures below                                                |
+| `070_security.sql`   | Row-level security: `sec.region_access`, the predicate function, the security policy, roles and demo users |
+| `080_powerbi.sql`    | Procedures shaped for the Power BI model (region dimension, region-split vintage curve, UPN access map) |
 
 ### Definitions I chose
 
@@ -70,9 +76,41 @@ All the business rules are in T-SQL, in `sql/deploy/`. The C# loader only moves 
 | `rpt.usp_vintage_curve`                 | Cumulative default rate by months on book, per vintage        |
 | `rpt.usp_region_summary`                | Loans, default rate and loss rate by region                   |
 | `rpt.usp_loan_book_for_bi`              | The loan book pre-aggregated for Power BI (about 353,000 rows) |
-| `rpt.usp_dim_geography`, `rpt.usp_snapshot` | Lookups for the report                                   |
+| `rpt.usp_vintage_curve_for_bi`          | The vintage curve split by region, so Power BI's role can filter it |
+| `rpt.usp_dim_geography`, `rpt.usp_dim_region`, `rpt.usp_snapshot` | Lookups for the report             |
+| `rpt.usp_user_region_map`               | UPN to region map for the Power BI role (service account only) |
+| `rpt.usp_my_access`                     | Who am I, and which regions can I see                          |
 
 Every procedure checks its parameters and raises a numbered error (`THROW 502xx`) with a plain message if they are wrong.
+
+## Row-level security
+
+Regional credit teams should see their own region's loans and nothing else. I used SQL Server's built-in row-level security rather than a `WHERE region = @region` parameter, because a parameter only protects the procedures that remember to use it.
+
+- `sec.region_access` lists which regions each person may see. Admins change it with `sec.usp_grant_region` and `sec.usp_revoke_region`.
+- `sec.fn_region_filter` is an inline, schema-bound predicate function. A row is visible if the caller is `db_owner`, is in the `risk_all_regions` role, or has a row in `sec.region_access` for that loan's region.
+- The security policy `sec.region_policy` attaches it to `dw.loan` as a filter predicate. Every query, including the ones inside the `rpt` procedures, is filtered.
+- Report users are in `risk_reader`, which has `EXECUTE` on the `rpt` schema only. They can't `SELECT` from `dw.loan` directly (error 229); the procedures reach it through ownership chaining, and the policy still filters by the *calling* user.
+- Someone with no access rows sees zero loans: the policy fails closed.
+
+Try it after `make deploy load`:
+
+```bash
+make sql Q="EXECUTE AS USER = 'analyst_west'; EXEC rpt.usp_region_summary; REVERT;"
+# one row: West, 581,232 loans
+make sql Q="EXECUTE AS USER = 'head_of_credit'; EXEC rpt.usp_region_summary; REVERT;"
+# four rows
+```
+
+Demo users (database users without logins, for `EXECUTE AS`): `analyst_northeast`, `analyst_midwest`, `analyst_south`, `analyst_west`, `head_of_credit` (all regions) and `no_access_user`.
+
+Power BI viewers don't connect to SQL Server as themselves, so the report has a matching role that reads the same `sec.region_access` table by sign-in name (UPN). The details are in [`docs/powerbi/README.md`](docs/powerbi/README.md#5-row-level-security).
+
+## Power BI report
+
+I can't commit a `.pbix`, so [`docs/powerbi/`](docs/powerbi/) holds everything needed to build it: Power Query code for each table (every query is one `EXEC rpt.usp_*` call), all the DAX measures, the two security roles, a theme file and a page-by-page layout for five pages: portfolio overview, default rate by grade, vintage analysis, vintage curves, and regions and access.
+
+The theme uses a cream, navy and orange palette (60/30/10). The hex values live only in `docs/powerbi/theme/loan-risk-theme.json`, and a unit test checks that no DAX file hard-codes a colour.
 
 ## Run it locally
 
@@ -86,11 +124,12 @@ make download   # 1.6 GB CSV into data/raw, checksum-verified (skips if already 
 make deploy     # create the database and run sql/deploy/*.sql
 make load       # bulk-load all 2.26M loans into stg.loan and build dw.loan (about 3 minutes on my laptop)
 make findings   # print the numbers quoted in this README
+make powerbi-login      # create the powerbi_reader login (set POWERBI_READER_PASSWORD in .env first)
 make test       # unit tests, no database needed
 make test-integration   # SQL Server tests in a throwaway database
 ```
 
-The integration tests create `loan_portfolio_risk_report_test`, deploy every script into it, load the seven-loan fixture in `tests/fixtures/` through the real loader and check each procedure against numbers I worked out by hand. They drop the database when they finish, and skip (with the reason) if SQL Server isn't running.
+The integration tests create `loan_portfolio_risk_report_test`, deploy every script into it, load the seven-loan fixture in `tests/fixtures/` through the real loader and check each procedure against numbers I worked out by hand. They also run every report procedure as each demo user to prove the security policy. They drop the database when they finish, and skip (with the reason) if SQL Server isn't running.
 
 For a quick first run, set `LOANRISK_MAX_ROWS=200000` in `.env` before `make load`.
 
@@ -103,8 +142,10 @@ For a quick first run, set `LOANRISK_MAX_ROWS=200000` in `.env` before `make loa
 | SQL Server 2022 Developer | Docker container `loanrisk-mssql`, port 1433, volume `mssql-data` |
 | Database                  | `loan_portfolio_risk_report`                                  |
 | Test database             | `loan_portfolio_risk_report_test` (created and dropped by the integration tests) |
-| Login                     | `sa`, password from `MSSQL_SA_PASSWORD` in `.env`             |
+| Admin login               | `sa`, password from `MSSQL_SA_PASSWORD` in `.env`             |
+| Power BI login            | `powerbi_reader` (created by `make powerbi-login`), password from `POWERBI_READER_PASSWORD` |
+| Database roles            | `risk_reader` (EXECUTE on `rpt`), `risk_all_regions` (sees every region) |
 
 ## Next steps
 
-To come: row-level security by region, the Power BI build guide, and a write-up of the findings.
+To come: a write-up of the findings.

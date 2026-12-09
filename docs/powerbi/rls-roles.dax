@@ -1,0 +1,31 @@
+// =====================================================================================
+// rls-roles.dax: Power BI row-level security (Modeling > Manage roles).
+// The same rules as the SQL Server policy, read from the same table (sec.region_access).
+// =====================================================================================
+
+// ---------- Role: Regional analyst ----------
+
+// Table: Region
+// A viewer sees the regions listed against their sign-in name (UPN).
+[region_code]
+    IN CALCULATETABLE (
+        VALUES ( UserRegion[region_code] ),
+        UserRegion[principal_name] = LOWER ( USERPRINCIPALNAME () )
+    )
+
+// Table: UserRegion
+// Without this, a viewer could read everyone else's access rows.
+[principal_name] = LOWER ( USERPRINCIPALNAME () )
+
+
+// ---------- Role: All regions ----------
+
+// No table filters. Assign the head of credit risk and the report owners.
+// (Any table filter left empty means "no restriction" in Power BI.)
+
+
+// ---------- Testing in Desktop ----------
+// Modeling > View as > tick "Other user", enter west.analyst@example.co.za,
+// tick "Regional analyst". Every visual should show West only.
+// Try central.manager@example.co.za: Midwest and South.
+// Try someone@example.co.za (no rows): every visual should be blank.
